@@ -212,7 +212,10 @@ void main() {
         expect(backend.loops, 1);
         tools.sa.setSaNote(53);
         tools.sa.setFineCents(10);
-        await Future<void>.delayed(const Duration(milliseconds: 700));
+        // The drone waits 250 ms for the knob to settle and then re-renders.
+        // A flat sleep here is a race a loaded machine loses, so wait for the
+        // new loop rather than for the clock.
+        await waitUntil(() => backend.loops >= 2);
         expect(backend.loops, 2);
         expect(tp.spec.saHz, closeTo(tools.sa.saHz, 1e-9));
         tp.stop();
@@ -369,4 +372,16 @@ double _dartSin(double x) => x.isNaN ? 0 : _s(x);
 double _s(double x) {
   // dart:math sin, imported lazily to keep the helper above short.
   return math.sin(x);
+}
+
+/// Waits for [ready] rather than sleeping a fixed time, so a busy machine
+/// cannot fail a test that a quiet one passes.
+Future<void> waitUntil(
+  bool Function() ready, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final Stopwatch clock = Stopwatch()..start();
+  while (!ready() && clock.elapsed < timeout) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
 }

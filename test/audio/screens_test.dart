@@ -172,15 +172,33 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Campfire (D DU UDU)'), findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    await tester.pump();
+    await tester.runAsync(
+      () => tester.tap(find.byIcon(Icons.play_arrow_rounded)),
+    );
+    await waitFor(tester, () => tools.metronome.running);
     expect(tools.metronome.running, isTrue);
     expect(tools.metronome.strum, isNotNull);
     expect(tools.metronome.meter.id, Meters.fourFour.id);
     tools.metronome.stop();
     await tester.pumpWidget(const SizedBox());
   });
+}
+
+/// Waits for [ready] instead of sleeping a fixed time.
+///
+/// Starting a tool is asynchronous -- it wakes the audio backend before the
+/// scheduler runs -- so a flat delay is a race that a loaded machine loses.
+/// One of these slept 50 ms, passed on a quiet laptop, and failed in CI.
+Future<void> waitFor(
+  WidgetTester tester,
+  bool Function() ready, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final Stopwatch clock = Stopwatch()..start();
+  while (!ready() && clock.elapsed < timeout) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
+  }
 }
