@@ -13,27 +13,34 @@ void main() {
     tester,
   ) async {
     // Tall viewport so the song list below the new cards is laid out.
-    await pumpTestApp(tester, size: const Size(1400, 2000));
+    await pumpTestApp(tester, size: const Size(1400, 3200));
     expect(find.text('AI Teacher'), findsOneWidget);
     expect(find.text('Quick practice'), findsOneWidget);
     expect(find.text('Start here'), findsOneWidget);
     expect(find.text('Channa Mereya'), findsWidgets);
   });
 
-  testWidgets('first launch shows onboarding, then home', (tester) async {
+  testWidgets('first launch asks three questions, then home', (tester) async {
     final (_, store) = await pumpTestApp(tester, onboardingSeen: false);
-    expect(find.text('Pick a song or a chord'), findsOneWidget);
+    expect(find.text('What do you play?'), findsOneWidget);
+    await tester.tap(find.text('Voice'));
     await tester.tap(find.text('Next'));
     await settle(tester);
+    expect(find.text('Which music do you lean towards?'), findsOneWidget);
+    await tester.tap(find.text('Classical'));
     await tester.tap(find.text('Next'));
     await settle(tester);
-    await tester.tap(find.text('Get started'));
+    expect(find.text('Where is your Sa?'), findsOneWidget);
+    await tester.tap(find.text('D'));
+    await tester.tap(find.text('Start playing'));
     await settle(tester);
     expect(find.text('AI Teacher'), findsOneWidget);
-    expect(
-      await store.getString('settings'),
-      contains('"onboarding_seen":true'),
-    );
+    final saved = await store.getString('settings');
+    expect(saved, contains('"onboarding_seen":true'));
+    expect(saved, contains('"music_system":"classical"'));
+    expect(saved, contains('"sa_pitch_class":2'));
+    expect(saved, contains('"instrument":"voice"'));
+    expect(saved, contains('"sa_chosen":true'));
   });
 
   testWidgets('song detail: diagrams, strumming, sections, chord sheet', (

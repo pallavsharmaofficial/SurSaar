@@ -1,235 +1,267 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:sursaar/l10n/app_localizations.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../teacher/analysis/tuner.dart';
-import '../../teacher/models/audio_frame.dart';
+import '../../audio/controllers/practice_tools.dart';
 import '../../teacher/services/audio_capture_service.dart';
-import '../../teacher/services/sound_service.dart';
-import '../../widgets/app_back_button.dart';
+import '../practice_shared/tool_strings.dart';
+import '../practice_shared/widgets.dart';
+import 'tuner_controller.dart';
+import 'tuner_engine.dart';
+import 'tunings.dart';
 
 const Color _green = Color(0xFF22C55E);
 const Color _amber = Color(0xFFF59E0B);
 const Color _red = Color(0xFFEF4444);
 
-/// Guitar tuner: listens through the microphone and shows how far each
-/// string is from standard tuning.
+/// A tuner that listens: guitar tunings (standard, drop D, open G, half step
+/// down and more) and a chromatic mode, with the note, the cents off and the
+/// string it thinks you are on.
 class TunerScreen extends StatefulWidget {
-  const TunerScreen({super.key, this.audioService, this.soundService});
+  const TunerScreen({
+    super.key,
+    this.audioService,
+    this.tools,
+    this.controller,
+    this.showAppBar = true,
+  });
 
+  /// A microphone to use instead of the platform one (tests, screenshots).
   final AudioCaptureService? audioService;
-  final TeacherSoundService? soundService;
+  final PracticeTools? tools;
+
+  /// A controller owned by someone else (a dock). When given, the screen
+  /// neither starts nor disposes it.
+  final TunerController? controller;
+  final bool showAppBar;
 
   @override
   State<TunerScreen> createState() => _TunerScreenState();
 }
 
 class _TunerScreenState extends State<TunerScreen> {
-  late final AudioCaptureService _audio =
-      widget.audioService ?? createAudioCaptureService();
-  late final TeacherSoundService _sound =
-      widget.soundService ?? createTeacherSoundService();
-  final PitchTracker _tracker = PitchTracker();
-  StreamSubscription<AudioFrame>? _subscription;
-
-  bool _listening = false;
-  bool _starting = false;
-  String? _error;
-  GuitarString? _locked;
-  TunerReading? _reading;
-  int _lastUiMs = 0;
-  int _ignoreUntilMs = 0;
-  int _inTuneCount = 0;
-  final Set<int> _tuned = <int>{};
-
-  Future<void> _start() async {
-    setState(() => _starting = true);
-    final ok = await _audio.start();
-    if (!mounted) return;
-    setState(() {
-      _starting = false;
-      _listening = ok;
-      _error = ok ? null : _audio.lastError;
-    });
-    if (ok) _subscription = _audio.frames.listen(_onAudio);
-  }
-
-  void _onAudio(AudioFrame frame) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (now < _ignoreUntilMs) return;
-    final readings = _tracker.feed(frame, lockTo: _locked);
-    if (readings.isNotEmpty) {
-      final reading = readings.last;
-      if (reading.inTune) {
-        if (++_inTuneCount >= 6) _tuned.add(reading.string.index);
-      } else {
-        _inTuneCount = 0;
-      }
-      if (now - _lastUiMs >= 60 && mounted) {
-        _lastUiMs = now;
-        setState(() => _reading = reading);
-      }
-    } else if (_reading != null &&
-        _tracker.lastReading == null &&
-        now - _lastUiMs > 1200 &&
-        mounted) {
-      _lastUiMs = now;
-      setState(() => _reading = null);
-    }
-  }
-
-  void _playReference() {
-    final string = _locked ?? _reading?.string ?? Tuner.standard.first;
-    final duration = _sound.playNote(string.midi);
-    _ignoreUntilMs =
-        DateTime.now().millisecondsSinceEpoch + duration.inMilliseconds + 200;
-    _tracker.reset();
-  }
-
-  void _lock(GuitarString? string) {
-    setState(() {
-      _locked = string;
-      _reading = null;
-      _inTuneCount = 0;
-    });
-    _tracker.reset();
-  }
+  late final TunerController _c =
+      widget.controller ??
+      TunerController(
+        audio: widget.audioService,
+        tools: widget.tools ?? PracticeTools.instance,
+      );
 
   @override
   void dispose() {
-    _subscription?.cancel();
-    _audio.dispose();
+    if (widget.controller == null) {
+      _c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final t = ToolStrings.of(context);
     final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: AppColors.backgroundDark,
-      appBar: AppBar(
-        leading: const AppBackButton(),
-        backgroundColor: AppColors.backgroundDark,
-        title: Text(l10n.tunerTitle),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: <Widget>[
-              Text(
-                l10n.tunerHint,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppColors.textOnDark.withValues(alpha: 0.75),
-                ),
-              ),
-              const SizedBox(height: 16),
-              _TunerGauge(reading: _reading, listening: _listening),
-              const SizedBox(height: 20),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
+    return ListenableBuilder(
+      listenable: _c,
+      builder: (context, _) {
+        final r = _c.reading;
+        final tuning = _c.tuning;
+        return ToolPage(
+          title: t('tuner'),
+          showAppBar: widget.showAppBar,
+          maxWidth: 560,
+          children: <Widget>[
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
                 children: <Widget>[
-                  ChoiceChip(
-                    label: Text(l10n.tunerAuto),
-                    selected: _locked == null,
-                    onSelected: (_) => _lock(null),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(t('chromatic')),
+                      selected: tuning == null,
+                      onSelected: (_) => _c.setTuning(null),
+                    ),
                   ),
-                  for (final string in Tuner.standard)
-                    ChoiceChip(
-                      avatar: _tuned.contains(string.index)
-                          ? const Icon(
-                              Icons.check_circle,
-                              color: _green,
-                              size: 18,
-                            )
-                          : null,
-                      label: Text(string.label),
-                      selected:
-                          _locked == string ||
-                          (_locked == null &&
-                              _reading?.string.index == string.index),
-                      onSelected: (_) => _lock(string),
+                  for (final tu in Tunings.all)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(tu.name(t.hindi)),
+                        selected: tuning?.id == tu.id,
+                        onSelected: (_) => _c.setTuning(tu),
+                      ),
                     ),
                 ],
               ),
-              const SizedBox(height: 24),
-              if (!_listening)
-                FilledButton.icon(
-                  onPressed: _starting ? null : _start,
-                  icon: const Icon(Icons.mic_rounded),
-                  label: Text(l10n.tunerListen),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(52),
-                  ),
-                ).animate().fadeIn(duration: 300.ms),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _error!,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(color: _amber),
-                  ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              t('listeningTip'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            _Gauge(reading: r, listening: _c.listening, strings: t),
+            const SizedBox(height: 16),
+            if (!_c.listening)
+              FilledButton.icon(
+                onPressed: _c.starting ? null : _c.start,
+                icon: const Icon(Icons.mic_rounded),
+                label: Text(t('startListening')),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(54),
                 ),
-              if (_sound.canPlayChords)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OutlinedButton.icon(
-                    onPressed: _playReference,
-                    icon: const Icon(Icons.volume_up_rounded),
-                    label: Text(l10n.playReference),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white30),
-                      minimumSize: const Size.fromHeight(48),
-                    ),
-                  ),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: _c.stop,
+                icon: const Icon(Icons.mic_off_rounded),
+                label: Text(t('stopListening')),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(54),
                 ),
-            ],
-          ),
-        ),
-      ),
+              ),
+            if (_c.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '${t('micDenied')}\n${_c.error}',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: _amber),
+                ),
+              ),
+            const SizedBox(height: 18),
+            if (tuning != null) _StringRow(controller: _c, tuning: tuning),
+            if (tuning != null) const SizedBox(height: 6),
+            if (tuning != null)
+              Text(
+                t('tapString'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            const SizedBox(height: 18),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Text(t('a4'), style: theme.textTheme.labelLarge),
+                IconButton(
+                  icon: const Icon(Icons.remove_circle_outline),
+                  onPressed: () => _c.setA4(_c.a4 - 1),
+                ),
+                Text('${_c.a4.round()} Hz', style: theme.textTheme.titleMedium),
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline),
+                  onPressed: () => _c.setA4(_c.a4 + 1),
+                ),
+              ],
+            ),
+            Text(
+              t('keepAwake'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _TunerGauge extends StatelessWidget {
-  const _TunerGauge({required this.reading, required this.listening});
+class _StringRow extends StatelessWidget {
+  const _StringRow({required this.controller, required this.tuning});
 
-  final TunerReading? reading;
-  final bool listening;
+  final TunerController controller;
+  final Tuning tuning;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final t = ToolStrings.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final r = controller.reading;
+    final names = tuning.stringLabels;
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        ChoiceChip(
+          label: Text(t('autoString')),
+          selected: controller.lockedString == null,
+          onSelected: (_) => controller.lock(null),
+        ),
+        for (var s = 0; s < names.length; s++)
+          Builder(
+            builder: (context) {
+              final locked = controller.lockedString == s;
+              final heard =
+                  controller.lockedString == null &&
+                  r != null &&
+                  r.stringIndex == s;
+              final done = controller.tunedStrings.contains(s);
+              return Semantics(
+                button: true,
+                label:
+                    '${t('stringN', <String, Object>{'n': 6 - s})} ${names[s]}',
+                child: ChoiceChip(
+                  avatar: done
+                      ? const Icon(Icons.check_circle, color: _green, size: 18)
+                      : null,
+                  label: Text(
+                    names[s],
+                    style: TextStyle(
+                      fontWeight: heard || locked
+                          ? FontWeight.w800
+                          : FontWeight.w500,
+                    ),
+                  ),
+                  selected: locked || heard,
+                  selectedColor: scheme.primaryContainer,
+                  onSelected: (_) {
+                    controller.lock(s);
+                    controller.playReference(s);
+                  },
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _Gauge extends StatelessWidget {
+  const _Gauge({
+    required this.reading,
+    required this.listening,
+    required this.strings,
+  });
+
+  final TunerReading? reading;
+  final bool listening;
+  final ToolStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = strings;
     final theme = Theme.of(context);
     final r = reading;
-    final cents = r?.centsFromString ?? 0;
+    final cents = r?.cents ?? 0;
+    final dim = r == null || r.holding;
     final color = r == null
-        ? Colors.white38
+        ? theme.colorScheme.outline
         : r.inTune
         ? _green
         : cents.abs() <= 20
         ? _amber
         : _red;
     final status = r == null
-        ? (listening ? l10n.tunerWaiting : '')
+        ? (listening ? t('pluckAString') : '')
         : r.inTune
-        ? l10n.inTune
+        ? t('tuned')
         : r.isFlat
-        ? l10n.tuneUp
-        : l10n.tuneDown;
+        ? t('tuneUp')
+        : t('tuneDown');
     final icon = r == null
         ? null
         : r.inTune
@@ -243,63 +275,69 @@ class _TunerGauge extends StatelessWidget {
           aspectRatio: 1.7,
           child: TweenAnimationBuilder<double>(
             tween: Tween<double>(end: cents.clamp(-50, 50).toDouble()),
-            duration: const Duration(milliseconds: 160),
+            duration: const Duration(milliseconds: 140),
             curve: Curves.easeOut,
             builder: (context, value, _) => CustomPaint(
               painter: _GaugePainter(
                 cents: value,
                 active: r != null,
-                color: color,
+                color: color.withValues(alpha: dim && r != null ? 0.5 : 1),
+                track: theme.colorScheme.outlineVariant,
+                tick: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 64,
           child: Text(
             r == null ? '–' : '${r.noteName}${r.octave}',
-            key: ValueKey<String>(r == null ? '-' : '${r.noteName}${r.octave}'),
             style: theme.textTheme.displayMedium?.copyWith(
-              color: Colors.white,
               fontWeight: FontWeight.bold,
+              color: dim && r != null
+                  ? theme.colorScheme.onSurface.withValues(alpha: 0.5)
+                  : null,
             ),
           ),
         ),
-        if (r != null)
-          Text(
-            '${r.string.label} · ${r.frequency.toStringAsFixed(1)} Hz · '
-            '${cents >= 0 ? '+' : ''}${cents.round()}¢',
-            style: theme.textTheme.bodySmall?.copyWith(color: Colors.white60),
+        SizedBox(
+          height: 20,
+          child: Text(
+            r == null
+                ? ''
+                : '${r.hz.toStringAsFixed(1)} Hz · '
+                      '${cents >= 0 ? '+' : ''}${cents.round()}¢'
+                      '${r.harmonicShift != 0 ? ' · ${t('heardOctave')}' : ''}',
+            style: theme.textTheme.bodySmall,
           ),
-        const SizedBox(height: 12),
+        ),
+        const SizedBox(height: 10),
         AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: r == null ? 0.08 : 0.2),
-                borderRadius: BorderRadius.circular(30),
-                border: Border.all(color: color.withValues(alpha: 0.7)),
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: r == null ? 0.08 : 0.2),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: color.withValues(alpha: 0.7)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (icon != null) ...<Widget>[
+                Icon(icon, color: color),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                status.isEmpty ? ' ' : status,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: r == null ? theme.colorScheme.onSurfaceVariant : color,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (icon != null) ...<Widget>[
-                    Icon(icon, color: color),
-                    const SizedBox(width: 6),
-                  ],
-                  Text(
-                    status.isEmpty ? ' ' : status,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: r == null ? Colors.white70 : color,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            )
-            .animate(target: r?.inTune == true ? 1 : 0)
-            .scaleXY(end: 1.1, duration: 250.ms, curve: Curves.easeOutBack),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -310,11 +348,15 @@ class _GaugePainter extends CustomPainter {
     required this.cents,
     required this.active,
     required this.color,
+    required this.track,
+    required this.tick,
   });
 
   final double cents;
   final bool active;
   final Color color;
+  final Color track;
+  final Color tick;
 
   static const double _sweep = math.pi * 2 / 3;
 
@@ -331,12 +373,12 @@ class _GaugePainter extends CustomPainter {
       _sweep,
       false,
       Paint()
-        ..color = Colors.white12
+        ..color = track.withValues(alpha: 0.5)
         ..strokeWidth = 14
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round,
     );
-    final zone = _sweep * (10 / 100);
+    final zone = _sweep * (6 / 100);
     canvas.drawArc(
       rect,
       -math.pi / 2 - zone / 2,
@@ -354,7 +396,7 @@ class _GaugePainter extends CustomPainter {
         center + direction * (radius - 20),
         center + direction * (radius - (c == 0 ? 38 : 28)),
         Paint()
-          ..color = Colors.white38
+          ..color = tick.withValues(alpha: 0.6)
           ..strokeWidth = c == 0 ? 3 : 1.5,
       );
     }

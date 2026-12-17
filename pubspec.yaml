@@ -33,6 +33,10 @@ dependencies:
   camera: ^0.12.0
   # Keep the screen awake during practice.
   wakelock_plus: ^1.3.0
+  # Low-latency audio on Android / iOS / desktop (MIT; SoLoud is zlib):
+  # metronome clicks queued on the engine clock, tanpura and strums.
+  # The web build uses the Web Audio API directly and does not load it.
+  flutter_soloud: ^5.6.0
 
 dev_dependencies:
   flutter_test:

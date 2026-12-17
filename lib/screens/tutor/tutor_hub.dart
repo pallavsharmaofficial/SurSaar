@@ -374,6 +374,8 @@ class _Shelves extends StatelessWidget {
       builder: (context, constraints) {
         final columns = constraints.maxWidth >= 640 ? 4 : 2;
         const spacing = 10.0;
+        final textScale = (MediaQuery.textScalerOf(context).scale(16) / 16)
+            .clamp(1.0, 2.0);
         final width =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;
         return Wrap(
@@ -383,7 +385,8 @@ class _Shelves extends StatelessWidget {
             for (final shelf in SongCollection.values)
               SizedBox(
                 width: width,
-                height: 92,
+                // Grows with the text size so large type is never clipped.
+                height: 92 + 140 * (textScale - 1),
                 child: Material(
                   borderRadius: BorderRadius.circular(16),
                   clipBehavior: Clip.antiAlias,

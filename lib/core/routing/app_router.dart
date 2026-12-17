@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/coaching_mode.dart';
 import '../../models/lesson.dart';
 import '../../models/song.dart';
+import '../../music/practice_tool.dart';
 import '../../screens/library/library_screen.dart';
 import '../../screens/courses/course_detail_screen.dart';
 import '../../screens/home/home_screen.dart';
@@ -13,6 +15,8 @@ import '../../screens/onboarding/onboarding_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/progress/progress_screen.dart';
 import '../../screens/shell/app_shell_screen.dart';
+import '../../screens/shell/practice_services.dart';
+import '../../screens/shell/tool_placeholder_screen.dart';
 import '../../screens/songs/import_song_screen.dart';
 import '../../screens/songs/song_detail_screen.dart';
 import '../../screens/songs/song_search_screen.dart';
@@ -58,64 +62,104 @@ class AppRouter {
             pageBuilder: (context, state) =>
                 const NoTransitionPage<void>(child: ProfileScreen()),
           ),
+          GoRoute(
+            path: '/tuner',
+            name: 'tuner',
+            pageBuilder: (context, state) =>
+                _toolPage(state, PracticeToolId.tuner, const TunerScreen()),
+          ),
+          for (final id in const <PracticeToolId>[
+            PracticeToolId.metronome,
+            PracticeToolId.tanpura,
+            PracticeToolId.chords,
+            PracticeToolId.patterns,
+          ])
+            GoRoute(
+              path: id.route,
+              name: id.name,
+              pageBuilder: (context, state) =>
+                  _toolPage(state, id, ToolPlaceholderScreen(id: id)),
+            ),
+          GoRoute(
+            path: '/search',
+            name: 'search',
+            pageBuilder: (context, state) => _page(
+              state,
+              SongSearchScreen(
+                initialQuery: state.uri.queryParameters['q'] ?? '',
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/import',
+            name: 'importSong',
+            pageBuilder: (context, state) => _page(
+              state,
+              ImportSongScreen(
+                initialQuery: state.uri.queryParameters['q'] ?? '',
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/song/:id',
+            name: 'songDetail',
+            pageBuilder: (context, state) {
+              final extra = state.extra;
+              return _page(
+                state,
+                SongDetailScreen(
+                  songId: state.pathParameters['id']!,
+                  initialSong: extra is Song ? extra : null,
+                ),
+              );
+            },
+          ),
+          GoRoute(
+            path: '/library',
+            name: 'library',
+            pageBuilder: (context, state) => _page(
+              state,
+              LibraryScreen(
+                initialShelf: SongCollection.parse(
+                  state.uri.queryParameters['shelf'],
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/tutor/insights',
+            name: 'tutorInsights',
+            pageBuilder: (context, state) =>
+                _page(state, const InsightsScreen()),
+          ),
+          GoRoute(
+            path: '/course/:id',
+            name: 'courseDetail',
+            pageBuilder: (context, state) => _page(
+              state,
+              CourseDetailScreen(courseId: state.pathParameters['id']!),
+            ),
+          ),
+          GoRoute(
+            path: '/lesson/:id',
+            name: 'lessonDetail',
+            pageBuilder: (context, state) {
+              final extra = state.extra;
+              return _page(
+                state,
+                LessonDetailScreen(
+                  lessonId: state.pathParameters['id']!,
+                  initialLesson: extra is Lesson ? extra : null,
+                ),
+              );
+            },
+          ),
         ],
       ),
       GoRoute(
         path: '/onboarding',
         name: 'onboarding',
         pageBuilder: (context, state) => _page(state, const OnboardingScreen()),
-      ),
-      GoRoute(
-        path: '/tuner',
-        name: 'tuner',
-        pageBuilder: (context, state) => _page(state, const TunerScreen()),
-      ),
-      GoRoute(
-        path: '/search',
-        name: 'search',
-        pageBuilder: (context, state) => _page(
-          state,
-          SongSearchScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
-        ),
-      ),
-      GoRoute(
-        path: '/import',
-        name: 'importSong',
-        pageBuilder: (context, state) => _page(
-          state,
-          ImportSongScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
-        ),
-      ),
-      GoRoute(
-        path: '/song/:id',
-        name: 'songDetail',
-        pageBuilder: (context, state) {
-          final extra = state.extra;
-          return _page(
-            state,
-            SongDetailScreen(
-              songId: state.pathParameters['id']!,
-              initialSong: extra is Song ? extra : null,
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/library',
-        name: 'library',
-        pageBuilder: (context, state) => _page(
-          state,
-          LibraryScreen(
-            initialShelf: SongCollection.parse(
-              state.uri.queryParameters['shelf'],
-            ),
-          ),
-        ),
-      ),
-      GoRoute(
-        path: '/tutor/insights',
-        name: 'tutorInsights',
-        pageBuilder: (context, state) => _page(state, const InsightsScreen()),
       ),
       GoRoute(
         path: '/tutor/song/:id',
@@ -137,28 +181,6 @@ class AppRouter {
             ),
           ),
         ],
-      ),
-      GoRoute(
-        path: '/course/:id',
-        name: 'courseDetail',
-        pageBuilder: (context, state) => _page(
-          state,
-          CourseDetailScreen(courseId: state.pathParameters['id']!),
-        ),
-      ),
-      GoRoute(
-        path: '/lesson/:id',
-        name: 'lessonDetail',
-        pageBuilder: (context, state) {
-          final extra = state.extra;
-          return _page(
-            state,
-            LessonDetailScreen(
-              lessonId: state.pathParameters['id']!,
-              initialLesson: extra is Lesson ? extra : null,
-            ),
-          );
-        },
       ),
       GoRoute(
         path: '/practice/adhoc',
@@ -217,6 +239,23 @@ class AppRouter {
       ),
     ],
   );
+
+  /// A tool's page: the screen the tool registered, or [fallback].
+  static Page<void> _toolPage(
+    GoRouterState state,
+    PracticeToolId id,
+    Widget fallback,
+  ) {
+    return NoTransitionPage<void>(
+      key: ValueKey<String>('tool-${id.name}'),
+      child: Builder(
+        builder: (context) {
+          final builder = context.read<PracticeServices>().tools.screenFor(id);
+          return builder == null ? fallback : builder(context);
+        },
+      ),
+    );
+  }
 
   static CoachingMode? _mode(GoRouterState state) {
     final value = state.uri.queryParameters['mode'];
