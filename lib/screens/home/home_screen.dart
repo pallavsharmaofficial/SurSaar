@@ -8,17 +8,26 @@ import '../../blocs/song_finder/song_finder_bloc.dart';
 import '../../blocs/song_finder/song_finder_event.dart';
 import '../../blocs/song_finder/song_finder_state.dart';
 import '../../core/constants/app_constants.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_palette.dart';
+import '../../data/content/chord_library.dart';
+import '../../models/user_settings.dart';
+import '../../music/music_context.dart';
+import '../../music/practice_tool.dart';
+import '../../music/scales.dart';
+import '../../repositories/settings_repository.dart';
 import '../../repositories/song_repository.dart';
 import '../../widgets/capo_slider.dart';
 import '../../widgets/chord_chip.dart';
 import '../../widgets/enhanced_song_card.dart';
+import '../../widgets/music_widgets.dart';
+import '../../widgets/practice_strings.dart';
 import '../../widgets/quick_practice_sheet.dart';
 import '../../widgets/section_header.dart';
-import '../../data/content/chord_library.dart';
-import '../../repositories/settings_repository.dart';
-import '../teacher/teacher_screen.dart';
 import '../../widgets/teacher/chord_diagram.dart';
+import '../shell/music_settings_sheet.dart';
+import '../shell/practice_services.dart';
+import '../teacher/teacher_screen.dart';
+import 'activity_tracker.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -42,7 +51,9 @@ class _HomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final s = PracticeStrings.of(context);
     final theme = Theme.of(context);
+    final controller = context.read<PracticeServices>().settings;
 
     return Scaffold(
       body: RefreshIndicator(
@@ -51,51 +62,69 @@ class _HomeView extends StatelessWidget {
         },
         child: CustomScrollView(
           slivers: <Widget>[
-            SliverAppBar.large(
-              title: Text(l10n.appTitle),
-              actions: <Widget>[
-                IconButton(
-                  tooltip: l10n.searchSongs,
-                  icon: const Icon(Icons.search),
-                  onPressed: () => context.pushNamed('search'),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        _greeting(s),
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: s.searchSongs,
+                      icon: const Icon(Icons.search_rounded),
+                      onPressed: () => context.pushNamed('search'),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: _TeacherHero(l10n: l10n, theme: theme),
-              ),
-            ),
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: _StartHereCard(),
               ),
             ),
             SliverToBoxAdapter(
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) {
+                  final settings = controller.settings;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (settings.lastActivity != null)
+                          _ResumeCard(activity: settings.lastActivity!)
+                        else
+                          const _StartHereCard(),
+                        if (!settings.saChosen) ...<Widget>[
+                          const SizedBox(height: 12),
+                          const _SaPromptCard(),
+                        ],
+                        const SizedBox(height: 12),
+                        _ScaleCard(context: settings.musicContext),
+                        const SizedBox(height: 12),
+                        _TeacherHero(l10n: l10n),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                          l10n.findSongsHeadline,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textOnDark,
-                          ),
-                        )
-                        .animate()
-                        .fadeIn(duration: 400.ms)
-                        .slideX(begin: -0.2, end: 0, curve: Curves.easeOut),
+                      l10n.findSongsHeadline,
+                      style: theme.textTheme.headlineSmall,
+                    ),
                     const SizedBox(height: 8),
                     Text(
                       l10n.songFinderDescription,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textOnDark,
-                      ),
-                    ).animate().fadeIn(delay: 100.ms, duration: 400.ms),
+                      style: theme.textTheme.bodyMedium,
+                    ),
                   ],
                 ),
               ),
@@ -104,7 +133,7 @@ class _HomeView extends StatelessWidget {
               builder: (context, state) {
                 return SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -140,7 +169,7 @@ class _HomeView extends StatelessWidget {
                               ? Text(
                                   '${state.filteredSongs.length} ${l10n.songs}',
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: AppColors.secondary,
+                                    color: AppPalette.of(context).primary,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 )
@@ -169,10 +198,10 @@ class _HomeView extends StatelessWidget {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: <Widget>[
-                            const Icon(
+                            Icon(
                               Icons.music_off,
                               size: 80,
-                              color: AppColors.surfaceLight,
+                              color: AppPalette.of(context).muted,
                             ),
                             const SizedBox(height: 16),
                             Text(
@@ -222,7 +251,10 @@ class _HomeView extends StatelessWidget {
                                   },
                                 )
                                 .animate(
-                                  delay: Duration(milliseconds: 60 * index),
+                                  // Only the first screenful is staggered.
+                                  delay: Duration(
+                                    milliseconds: 60 * (index < 8 ? index : 8),
+                                  ),
                                 )
                                 .fadeIn(duration: 350.ms)
                                 .slideY(begin: 0.05, end: 0),
@@ -239,45 +271,283 @@ class _HomeView extends StatelessWidget {
   }
 }
 
-class _TeacherHero extends StatelessWidget {
-  const _TeacherHero({required this.l10n, required this.theme});
+String _greeting(PracticeStrings s) {
+  final h = DateTime.now().hour;
+  if (h < 12) return s.greetingMorning;
+  if (h < 17) return s.greetingAfternoon;
+  return s.greetingEvening;
+}
 
-  final AppLocalizations l10n;
-  final ThemeData theme;
+/// Big, calm card at the top of Home.
+class _HomeCard extends StatelessWidget {
+  const _HomeCard({required this.child, this.accent = false});
+
+  final Widget child;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[AppColors.primary, Color(0xFF7C3AED)],
-        ),
-        borderRadius: BorderRadius.circular(20),
+        color: accent ? p.selected : p.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: accent ? p.accent : p.divider),
       ),
+      child: child,
+    );
+  }
+}
+
+/// Reopens the last song, lesson, practice or tool.
+class _ResumeCard extends StatelessWidget {
+  const _ResumeCard({required this.activity});
+
+  final LastActivity activity;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final s = PracticeStrings.of(context);
+    final theme = Theme.of(context);
+    final uri = Uri.parse(activity.location);
+    final kind = ActivityTracker.classify(uri);
+    final minutes = DateTime.now().difference(activity.at).inMinutes;
+    return _HomeCard(
+      accent: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            s.homeContinue,
+            style: theme.textTheme.labelMedium?.copyWith(color: p.onSelected),
+          ),
+          const SizedBox(height: 6),
+          FutureBuilder<String>(
+            future: _title(context, uri, kind),
+            builder: (context, snapshot) => Text(
+              snapshot.data ?? s.resumeKind(kind?.kind ?? 'tool'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge?.copyWith(color: p.onSelected),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${s.resumeKind(kind?.kind ?? 'tool')}  ·  ${s.agoMinutes(minutes)}',
+            style: theme.textTheme.bodySmall?.copyWith(color: p.onSelected),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: () => context.push(activity.location),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(s.homeContinueButton),
+          ),
+        ],
+      ),
+    ).animate().fadeIn(duration: 300.ms);
+  }
+
+  Future<String> _title(
+    BuildContext context,
+    Uri uri,
+    ActivityKind? kind,
+  ) async {
+    final s = PracticeStrings.of(context);
+    final system = context
+        .read<PracticeServices>()
+        .settings
+        .settings
+        .musicSystem;
+    if (kind == null) return s.resumeKind('tool');
+    switch (kind.kind) {
+      case 'tool':
+        final id = PracticeToolId.values.firstWhere(
+          (t) => t.name == kind.id,
+          orElse: () => PracticeToolId.tuner,
+        );
+        return s.toolName(id, system);
+      case 'song':
+      case 'tutor':
+        return _songTitle(context, kind.id);
+      case 'practice':
+        if (uri.pathSegments.length > 1 && uri.pathSegments[1] == 'song') {
+          return _songTitle(context, kind.id);
+        }
+        if (uri.pathSegments.length > 1 && uri.pathSegments[1] == 'adhoc') {
+          final chords = (uri.queryParameters['chords'] ?? '')
+              .split(',')
+              .where((c) => c.isNotEmpty)
+              .join('  ·  ');
+          return chords.isEmpty ? s.resumeKind('practice') : chords;
+        }
+        return _pretty(kind.id);
+      default:
+        return _pretty(kind.id);
+    }
+  }
+
+  Future<String> _songTitle(BuildContext context, String? id) async {
+    if (id == null) return '';
+    final song = await context.read<SongRepository>().getSongById(id);
+    return song?.title ?? _pretty(id);
+  }
+
+  static String _pretty(String? id) {
+    if (id == null || id.isEmpty) return '';
+    final words = id.split(RegExp(r'[_\-]')).where((w) => w.isNotEmpty);
+    return words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+  }
+}
+
+/// Asks for Sa until the learner has chosen it.
+class _SaPromptCard extends StatelessWidget {
+  const _SaPromptCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final s = PracticeStrings.of(context);
+    final theme = Theme.of(context);
+    return _HomeCard(
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.graphic_eq_rounded, color: p.accent, size: 32),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(s.homeSaPromptTitle, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Text(s.homeSaPromptBody, style: theme.textTheme.bodySmall),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () => MusicSettingsSheet.show(context),
+                  child: Text(s.homeSaPromptButton),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The notes of a scale in the learner's key, each with both names. In
+/// classical mode the choices are thaats and the key is Sa.
+class _ScaleCard extends StatefulWidget {
+  const _ScaleCard({required this.context});
+
+  final MusicContext context;
+
+  @override
+  State<_ScaleCard> createState() => _ScaleCardState();
+}
+
+class _ScaleCardState extends State<_ScaleCard> {
+  String? _western;
+  String? _thaat;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = widget.context;
+    final s = PracticeStrings.of(context);
+    final p = AppPalette.of(context);
+    final theme = Theme.of(context);
+    final classical = mc.isClassical;
+    final options = classical ? Thaats.all : WesternScales.all;
+    final currentId = classical
+        ? (_thaat ?? Thaats.bilawal.id)
+        : (_western ?? WesternScales.major.id);
+    final scale = options.firstWhere(
+      (o) => o.id == currentId,
+      orElse: () => options.first,
+    );
+    final root = mc.sa.pitchClass;
+    final names = <NoteName>[
+      for (final pc in scale.pitchClasses(root))
+        mc.nameOf(pc, devanagari: s.hi),
+    ];
+    final keyName = classical ? s.saChip(mc.sa.westernName) : mc.sa.westernName;
+    return _HomeCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(s.homeScaleTitle, style: theme.textTheme.labelMedium),
+          const SizedBox(height: 4),
+          Text(
+            s.scaleHeading(keyName, s.hi ? scale.nameHi : scale.nameEn),
+            style: theme.textTheme.titleLarge?.copyWith(color: p.accent),
+          ),
+          if (scale.westernEquivalent != null && classical)
+            Text(scale.westernEquivalent!, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 56,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: <Widget>[
+                for (final o in options)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(s.hi ? o.nameHi : o.nameEn),
+                      selected: o.id == scale.id,
+                      onSelected: (_) => setState(() {
+                        if (classical) {
+                          _thaat = o.id;
+                        } else {
+                          _western = o.id;
+                        }
+                      }),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              for (var i = 0; i < names.length; i++)
+                NotePill(name: names[i], highlight: i == 0),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TeacherHero extends StatelessWidget {
+  const _TeacherHero({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final theme = Theme.of(context);
+    return _HomeCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             children: <Widget>[
-              const Icon(Icons.auto_awesome, color: Colors.white),
+              Icon(Icons.auto_awesome_rounded, color: p.accent),
               const SizedBox(width: 8),
-              Text(
-                l10n.aiTeacher,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
+              Expanded(
+                child: Text(l10n.aiTeacher, style: theme.textTheme.titleLarge),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            l10n.aiTeacherTagline,
-            style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white70),
-          ),
+          Text(l10n.aiTeacherTagline, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
@@ -285,27 +555,24 @@ class _TeacherHero extends StatelessWidget {
             children: <Widget>[
               FilledButton.icon(
                 onPressed: () => QuickPracticeSheet.show(context),
-                icon: const Icon(Icons.bolt),
+                icon: const Icon(Icons.bolt_rounded),
                 label: Text(l10n.quickPractice),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.primary,
-                ),
               ),
               OutlinedButton.icon(
                 onPressed: () => context.go('/learn'),
-                icon: const Icon(Icons.school_outlined),
-                label: Text(l10n.courses),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white54),
-                ),
+                icon: const Icon(Icons.school_rounded),
+                label: Text(l10n.learnWithTutor),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/library'),
+                icon: const Icon(Icons.library_music_outlined),
+                label: Text(l10n.songLibrary),
               ),
             ],
           ),
         ],
       ),
-    ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1, end: 0);
+    );
   }
 }
 
@@ -346,16 +613,13 @@ class _StartHereCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final s = PracticeStrings.of(context);
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final voicing = context.read<ChordLibrary>().voicingFor('Em');
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
-      ),
+    return _HomeCard(
+      accent: true,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -363,74 +627,42 @@ class _StartHereCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.successGold,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    l10n.startHere,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: AppColors.textOnLight,
-                      fontWeight: FontWeight.bold,
-                    ),
+                Text(
+                  l10n.startHere,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: p.onSelected,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Text(
-                  l10n.firstChordTitle,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
+                  s.homeStartTitle,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: p.onSelected,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  l10n.firstChordBody,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.white70,
+                  s.homeStartBody,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: p.onSelected,
                   ),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      onPressed: () => context.push(
-                        adhocPracticeLocation(const <String>['Em']),
-                      ),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text(l10n.startPractice),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => context.push('/tuner'),
-                      icon: const Icon(Icons.tune_rounded),
-                      label: Text(l10n.tunerTitle),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white30),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: () =>
+                      context.push(adhocPracticeLocation(const <String>['Em'])),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text(s.homeStartButton),
                 ),
               ],
             ),
           ),
           if (voicing != null) ...<Widget>[
             const SizedBox(width: 12),
-            ChordDiagram(voicing: voicing, size: 80, color: Colors.white),
+            ChordDiagram(voicing: voicing, size: 84, color: p.onSelected),
           ],
         ],
       ),
-    ).animate().fadeIn(delay: 150.ms, duration: 400.ms).slideY(begin: 0.1);
+    );
   }
 }

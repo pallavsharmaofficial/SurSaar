@@ -12,6 +12,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
+          # Pinned. With channel: stable and no version, CI silently moves
+          # to each new Flutter release: one of them deprecated
+          # package:flutter/material.dart in favour of material_ui and turned
+          # every file in the app into an analyzer info, so a green branch
+          # went red without a commit. Raise this deliberately, with the
+          # migration, rather than finding out from a failed deploy.
+          flutter-version: '3.47.3'
           channel: stable
           cache: true
       - run: flutter pub get
